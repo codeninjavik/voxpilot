@@ -87,6 +87,13 @@
             android:theme="@style/Theme.VoxPilot.Transparent"/>
 
         <!-- SETTINGS -->
+        <!-- VISION MODE (live camera -> Gemini) -->
+        <activity
+            android:name=".ui.vision.VisionActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"/>
+
         <activity
             android:name=".ui.settings.SettingsActivity"
             android:exported="false"/>

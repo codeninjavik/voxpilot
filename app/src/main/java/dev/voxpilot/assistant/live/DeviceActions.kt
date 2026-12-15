@@ -55,6 +55,9 @@ object DeviceActions {
                 "message_contact" -> messageContact(context, args.optString("contact"), args.optString("message"), args.optString("app", "whatsapp"))
                 "whatsapp_call" -> whatsappCall(context, args.optString("contact"), args.optBoolean("video", false))
                 "play_youtube" -> playYoutube(context, args.optString("query"))
+                "play_spotify" -> playSpotify(context, args.optString("query"))
+                "open_vision_mode" -> openVision(context)
+                "close_vision_mode" -> closeVision(context)
                 "media_control" -> mediaControl(context, args.optString("action"))
                 "set_alarm" -> setAlarm(context, args)
                 "cancel_alarm" -> cancelAlarm(context, args)
@@ -208,13 +211,12 @@ object DeviceActions {
     /** Polls for the composer's Send button and taps it. False if accessibility is off or it never appeared. */
     private suspend fun tapSend(whatsapp: Boolean): Boolean {
         val svc = a11y() ?: return false
-        repeat(14) {
-            delay(350)
+        val pkgs = if (whatsapp) listOf("com.whatsapp", "com.whatsapp.w4b") else emptyList()
+        val ids = if (whatsapp) listOf("send", "send_btn") else listOf("send_message_button_icon", "send_button")
+        repeat(20) {
+            delay(400)
             if (whatsapp && svc.clickByText("Continue to chat", exactOnly = true)) return@repeat
-            if (svc.clickByText("Send", exactOnly = true) ||
-                svc.clickByText("Send SMS", exactOnly = true) ||
-                svc.clickByText("भेजें", exactOnly = true)
-            ) {
+            if (svc.clickSendButton(pkgs, ids)) {
                 delay(250)
                 return true
             }
@@ -280,12 +282,114 @@ object DeviceActions {
             // Only act while YouTube really is in front - never tap inside some other app.
             if (svc.foregroundPackage() != yt) return@repeat
             if (svc.clickWhere { _, l -> l.contains("play video") }) {
-                delay(1500)
-                return if (svc.foregroundPackage() == yt) res("playing", "query" to query)
-                else res("play_not_confirmed", "query" to query)
+                return if (awaitMediaPlaying(context, 6000)) res("playing", "query" to query)
+                else res("play_not_confirmed", "query" to query,
+                    "note" to "Video tapped but no audio detected. Look at the screen and finish it; do NOT say it is playing.")
             }
         }
         return res("search_opened_play_not_found", "query" to query)
+    }
+
+    /**
+     * True when some app is really playing media audio right now. VoxPilot's own voice uses
+     * USAGE_ASSISTANT, so it is excluded by requiring a USAGE_MEDIA/GAME player plus active music.
+     */
+    private fun mediaPlaying(context: Context): Boolean {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (!am.isMusicActive) return false
+        return try {
+            am.activePlaybackConfigurations.any {
+                val u = it.audioAttributes.usage
+                u == android.media.AudioAttributes.USAGE_MEDIA || u == android.media.AudioAttributes.USAGE_GAME
+            }
+        } catch (_: Exception) { true }
+    }
+
+    private suspend fun awaitMediaPlaying(context: Context, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (mediaPlaying(context)) return true
+            delay(250)
+        }
+        return false
+    }
+
+    /** Pauses whatever is playing so "is it playing now?" really refers to the new song. */
+    private suspend fun pauseCurrentMedia(context: Context) {
+        if (!mediaPlaying(context)) return
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
+        val deadline = System.currentTimeMillis() + 1500
+        while (mediaPlaying(context) && System.currentTimeMillis() < deadline) delay(100)
+    }
+
+    private const val SPOTIFY = "com.spotify.music"
+
+    /**
+     * Plays a song on Spotify. 1) Spotify's own "play from search" intent (auto-plays the best
+     * match, same path voice assistants use). 2) If no audio starts, open Spotify search and tap the
+     * first "Song" row. Only reports 'playing' when audio is actually detected.
+     */
+    private suspend fun playSpotify(context: Context, query: String): JSONObject {
+        if (query.isBlank()) return res("failed", "detail" to "empty query")
+        if (!Apps.isInstalled(context, SPOTIFY)) return res("app_not_installed", "app" to "spotify",
+            "note" to "Spotify is not installed. Tell the user; do NOT play it on YouTube unless they ask.")
+        pauseCurrentMedia(context)
+
+        val fromSearch = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .setPackage(SPOTIFY)
+            .putExtra(android.app.SearchManager.QUERY, query)
+            .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+        if (launch(context, fromSearch) && awaitMediaPlaying(context, 7000)) {
+            return res("playing", "query" to query, "app" to "spotify")
+        }
+
+        val svc = a11y()
+        val before = svc?.windowStamp ?: 0L
+        if (!launch(context, Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:${Uri.encode(query)}")).setPackage(SPOTIFY))) {
+            return res("failed", "app" to "spotify")
+        }
+        if (svc == null) return res("search_opened_accessibility_off", "app" to "spotify",
+            "note" to "Spotify search is open but nothing is playing. VoxPilot's accessibility service must be ON to tap the song.")
+        awaitWindowChange(before, 3000)
+
+        repeat(20) {
+            delay(400)
+            if (svc.foregroundPackage() != SPOTIFY) return@repeat
+            // Search rows read like "Song • Artist"; tapping the row starts playback.
+            val tapped = svc.clickWhere { _, l -> l.startsWith("song") || l.contains("song •") || l.contains("song ·") || l.contains("गाना") }
+            if (tapped) {
+                return if (awaitMediaPlaying(context, 6000)) res("playing", "query" to query, "app" to "spotify")
+                else res("play_not_confirmed", "app" to "spotify", "query" to query,
+                    "note" to "A song row was tapped but no audio started. Look at the screen, tap the song or its play button, and only then say it is playing.")
+            }
+        }
+        return res("search_opened_play_not_found", "app" to "spotify", "query" to query,
+            "note" to "Spotify search results are open but nothing is playing. Tap the matching song on screen; do NOT say it is playing until audio is confirmed.")
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Vision mode (VoxPilot's own camera)
+    // ---------------------------------------------------------------------------------------
+
+    private suspend fun openVision(context: Context): JSONObject {
+        if (dev.voxpilot.assistant.ui.vision.VisionActivity.isOpen) return res("already_open",
+            "note" to "Camera is already on; look at the latest camera frame and answer.")
+        val intent = Intent(context, dev.voxpilot.assistant.ui.vision.VisionActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (!launch(context, intent)) return res("failed")
+        repeat(20) {
+            delay(150)
+            if (dev.voxpilot.assistant.ui.vision.VisionActivity.isOpen) return res("opened",
+                "note" to "Vision mode is open. Camera frames arrive in a moment; describe ONLY what you actually see in them.")
+        }
+        return res("opening", "note" to "Camera screen is opening; wait for the camera frames before describing anything.")
+    }
+
+    private fun closeVision(context: Context): JSONObject {
+        context.sendBroadcast(Intent(dev.voxpilot.assistant.ui.vision.VisionActivity.ACTION_CLOSE).setPackage(context.packageName))
+        return res("done")
     }
 
     private fun mediaControl(context: Context, action: String): JSONObject {
@@ -369,7 +473,7 @@ object DeviceActions {
 
     /** Tools after which the model gets the fresh screen (numbered list) and a live picture. */
     private val screenTools = setOf(
-        "open_app", "play_youtube", "message_contact", "call_contact", "whatsapp_call", "system_control",
+        "open_app", "play_youtube", "play_spotify", "message_contact", "call_contact", "whatsapp_call", "system_control",
         "open_settings_page", "read_screen", "tap_text", "tap_element", "tap_screen", "type_text",
         "scroll_screen", "swipe_screen", "global_action", "wait",
     )

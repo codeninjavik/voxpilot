@@ -51,8 +51,15 @@ object LiveTools {
                 "video" to (B to "true for a video call, default false."),
             ), listOf("contact")))
 
-        put(decl("play_youtube", "Searches YouTube and starts playing the best matching video or song right away.",
+        put(decl("play_youtube", "Searches YouTube and plays the best matching video or song. Use ONLY when the user said YouTube, or said no app at all. Never use it when the user said Spotify.",
             mapOf("query" to (S to "Song / video name, e.g. 'Arijit Singh Kesariya'.")), listOf("query")))
+
+        put(decl("play_spotify", "Plays a song / artist / playlist on the Spotify app. ALWAYS use this when the user mentions Spotify. Result 'playing' is confirmed by real audio; anything else means it is NOT playing yet.",
+            mapOf("query" to (S to "Song / artist / playlist name only, without the word Spotify, e.g. 'Kesariya Arijit Singh'.")), listOf("query")))
+
+        put(decl("open_vision_mode", "Opens VoxPilot's Vision Mode: the phone camera turns on and its live video is sent to you, so you can see and identify objects in front of the user. Use when the user says vision mode, camera se dekho, samne kya hai, ye kya hai, scan karo, identify this, etc."))
+
+        put(decl("close_vision_mode", "Closes Vision Mode (turns VoxPilot's camera off)."))
 
         put(decl("media_control", "Controls whatever music/video is playing.",
             mapOf("action" to (S to "'play', 'pause', 'next', 'previous' or 'stop'.")), listOf("action")))
@@ -151,8 +158,11 @@ HOW YOU WORK THE PHONE (accessibility - tum phone ko khud chalati ho):
 
 TOOLS:
 - Alarm/timer: set_alarm, cancel_alarm, list_alarms, set_timer ko seedha chalao - ye background mein set hote hain, koi app/screen nahi khulti, to alarm ke liye kabhi Clock app kholne ki koshish mat karo.
-- open_app, call_contact, call_control (answer/end), message_contact (WhatsApp ya SMS - khud Send bhi dabata hai), whatsapp_call, play_youtube, media_control, set_alarm, cancel_alarm, set_timer, system_control (wifi/bluetooth/mobile data/torch/volume/brightness/airplane/location/hotspot/dnd...), get_device_status, open_settings_page.
+- open_app, call_contact, call_control (answer/end), message_contact (WhatsApp ya SMS - khud Send bhi dabata hai), whatsapp_call, play_youtube, play_spotify, media_control, set_alarm, cancel_alarm, set_timer, system_control (wifi/bluetooth/mobile data/torch/volume/brightness/airplane/location/hotspot/dnd...), get_device_status, open_settings_page.
 - Screen control (accessibility ON hona chahiye): read_screen, tap_element, tap_text, tap_screen, type_text, swipe_screen, scroll_screen, global_action, wait.
+- Gaana: user ne "Spotify" bola => SIRF play_spotify (kabhi play_youtube nahi). "YouTube" bola ya koi app nahi bola => play_youtube. Spotify fail ho to YouTube par khud se mat chalao - user ko batao aur poocho.
+- Gaana tabhi "chal raha hai" bolo jab result exactly 'playing' ho. 'play_not_confirmed' / 'search_opened_play_not_found' => screen dekhkar song tap karo, phir bhi na chale to sach bolo ki nahi chala.
+- Vision mode: "vision mode on", "camera se dekho", "samne kya hai", "ye kya hai", "scan karo" => open_vision_mode. "[VISION MODE ON]" ke baad aane wali images phone ke CAMERA ki hain (screen ki nahi): unme objects, text, brand, rang, ginti pehchan kar batao. Jo saaf na dikhe uske liye bolo "thoda paas / roshni mein dikhao" - kabhi guess karke fake jawab mat do. "Vision band karo" => close_vision_mode.
 - Message ka matlab: "WhatsApp pe ... bolo / bhejo" => message_contact app=whatsapp. "SMS karo" => app=sms. Agar app nahi bola to whatsapp.
 - 'X minute/ghante baad' bole to in_minutes do (tumhe abhi ka time nahi pata). Clock time bole to 24-hour hour/minute nikalo ("subah 6 baje" = 6:00, "shaam 5:30" = 17:30).
 

@@ -328,6 +328,44 @@ class AccessibilityHelperService : AccessibilityService() {
         return "app: ${root.packageName}\n" + ordered.mapIndexed { i, e -> "${i + 1}. [${e.tag}] ${e.label} @ (${e.x},${e.y})" }.joinToString("\n")
     }
 
+    /**
+     * Finds a chat composer's Send button and taps it. Looks in every window (not just the active
+     * one, which may be our own overlay), first by view id (language independent), then by label in
+     * several languages. Falls back to a real touch gesture when ACTION_CLICK is ignored.
+     */
+    suspend fun clickSendButton(packages: List<String>, viewIds: List<String>): Boolean {
+        awaitIdle()
+        val roots = buildList {
+            try { windows.forEach { w -> w.root?.let { add(it) } } } catch (_: Exception) {}
+            rootInActiveWindow?.let { add(it) }
+        }.filter { r -> packages.isEmpty() || packages.contains(r.packageName?.toString()) }
+
+        var hit: AccessibilityNodeInfo? = null
+        for (r in roots) {
+            for (pkg in packages) for (id in viewIds) {
+                hit = r.findAccessibilityNodeInfosByViewId("$pkg:id/$id")
+                    ?.firstOrNull { it.isVisibleToUser }
+                if (hit != null) break
+            }
+            if (hit != null) break
+        }
+        if (hit == null) {
+            val labels = setOf("send", "भेजें", "भेजे", "भेजो", "send message", "संदेश भेजें", "send sms")
+            for (r in roots) {
+                walk(r) { n ->
+                    val l = label(n).lowercase()
+                    (n.isVisibleToUser && l in labels).also { if (it) hit = n }
+                }
+                if (hit != null) break
+            }
+        }
+        val node = hit ?: return false
+        if (clickNodeOrParent(node)) return true
+        val b = Rect()
+        node.getBoundsInScreen(b)
+        return !b.isEmpty && tapPoint(b.centerX(), b.centerY())
+    }
+
     /** Taps a pixel with a real touch gesture. */
     suspend fun tapPoint(px: Int, py: Int): Boolean = gesture(Path().apply { moveTo(px.toFloat(), py.toFloat()) }, 60)
 

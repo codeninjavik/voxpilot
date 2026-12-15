@@ -113,6 +113,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.menuBtn).setOnClickListener {
             chatPanel.visibility = if (chatPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
+        findViewById<ImageButton>(R.id.visionBtn).setOnClickListener {
+            startActivity(Intent(this, dev.voxpilot.assistant.ui.vision.VisionActivity::class.java))
+        }
         findViewById<ImageButton>(R.id.settingsBtn).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }

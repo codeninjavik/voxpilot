@@ -27,7 +27,7 @@ object ScreenFeed {
         job = scope.launch {
             while (System.currentTimeMillis() < until && LiveSession.isActive) {
                 val svc = AccessibilityHelperService.instance ?: break
-                if (!DeviceActions.isPrivateForeground(svc)) {
+                if (!dev.voxpilot.assistant.ui.vision.VisionActivity.isOpen && !DeviceActions.isPrivateForeground(svc)) {
                     svc.screenshotJpeg()?.let { LiveSession.sendFrame(it) }
                 }
                 delay(INTERVAL_MS)
